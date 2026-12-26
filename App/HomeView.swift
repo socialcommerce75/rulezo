@@ -108,6 +108,8 @@ struct HomeView: View {
 
     // MARK: - Today's puzzle card
 
+    private var hasInProgress: Bool { GameModel.hasInProgress(size: gridSize) }
+
     private var todayCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -158,7 +160,8 @@ struct HomeView: View {
             }
 
             Button(action: play) {
-                Label("Continue puzzle", systemImage: "arrow.right.circle.fill")
+                Label(hasInProgress ? "Continue puzzle" : "Start today's puzzle",
+                      systemImage: hasInProgress ? "arrow.right.circle.fill" : "play.circle.fill")
                     .font(.headline)
                     .foregroundStyle(theme.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 50)

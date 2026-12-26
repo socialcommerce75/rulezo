@@ -85,7 +85,13 @@ struct GameView: View {
                 .preferredColorScheme(theme.scheme)
                 .tint(theme.accent)
         }
-        .sheet(isPresented: $showThinkingTips) { thinkingTipsSheet }
+        .overlay {
+            if showThinkingTips {
+                thinkingTipsDrawer
+                    .transition(.opacity)
+                    .animation(.spring(duration: 0.35), value: showThinkingTips)
+            }
+        }
         .overlay {
             if showSettings {
                 settingsDrawer
@@ -224,6 +230,18 @@ struct GameView: View {
             .frame(minWidth: 72, maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
         }
         .buttonStyle(SoftButton(radius: 12, selected: wrong))
+        // Dotted border when empty (no card placed yet), matching the prototype
+        .overlay(
+            Group {
+                if validCard == nil && !wrong {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
+                            style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                        )
+                        .foregroundStyle(theme.secondaryText.opacity(0.55))
+                }
+            }
+        )
         .accessibilityLabel(Text("Row \(r + 1) card"))
         .accessibilityValue(validCard.map { describe(game.puzzle.cards[$0]) } ?? Text("Empty"))
     }
@@ -269,6 +287,9 @@ struct GameView: View {
                         .frame(maxWidth: .infinity, minHeight: 58)
                     }
                     .buttonStyle(SoftButton(radius: 14, selected: game.card == k))
+                    // Dim placed cards so available ones stand out; undim if removed from row
+                    .opacity(row != nil && game.card != k ? 0.4 : 1.0)
+                    .animation(.easeInOut(duration: 0.2), value: row != nil)
                     .accessibilityLabel(describe(game.puzzle.cards[k]))
                     .accessibilityAddTraits(game.card == k ? .isSelected : [])
                 }
@@ -437,7 +458,29 @@ struct GameView: View {
         .ignoresSafeArea()
     }
 
-    // MARK: Thinking Tips sheet
+    // MARK: Thinking Tips drawer
+
+    private var thinkingTipsDrawer: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.5).ignoresSafeArea()
+                    .onTapGesture { withAnimation(.spring(duration: 0.35)) { showThinkingTips = false } }
+                VStack(spacing: 0) {
+                    Capsule().fill(theme.text.opacity(0.25))
+                        .frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 4)
+                    thinkingTipsSheet
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: geo.size.height * 0.75)
+                .background(theme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 24, y: -8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .animation(.spring(duration: 0.35), value: showThinkingTips)
+            }
+        }
+        .ignoresSafeArea()
+    }
 
     private var thinkingTipsSheet: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -533,9 +576,6 @@ struct GameView: View {
         .background(theme.background)
         .fontDesign(.rounded)
         .foregroundStyle(theme.text)
-        .presentationDetents([.fraction(0.667), .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(theme.background)
     }
 
     private func tip(icon: String, title: String, body: String) -> some View {
@@ -565,13 +605,13 @@ struct GameView: View {
                     withAnimation(.spring(duration: 0.3)) { confirmRestart = false }
                 }
             VStack(spacing: 24) {
-                Image(systemName: "arrow.counterclockwise.circle.fill")
+                Image(systemName: "forward.circle.fill")
                     .font(.system(size: 60))
                     .foregroundStyle(theme.accent)
                 VStack(spacing: 8) {
-                    Text("Start Over?")
+                    Text("Start a New Puzzle?")
                         .font(.title2.weight(.bold))
-                    Text("All entries and card placements will be cleared.")
+                    Text("Your progress is saved. A fresh puzzle will begin.")
                         .font(.subheadline)
                         .foregroundStyle(theme.secondaryText)
                         .multilineTextAlignment(.center)
@@ -581,12 +621,12 @@ struct GameView: View {
                         withAnimation(.spring(duration: 0.3)) { confirmRestart = false }
                         game.restart()
                     } label: {
-                        Text("Restart Puzzle")
+                        Text("New Puzzle")
                             .font(.headline)
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(theme.onAccent)
                             .frame(maxWidth: .infinity, minHeight: 52)
                     }
-                    .buttonStyle(SoftButton(radius: 16, fill: theme.error))
+                    .buttonStyle(SoftButton(radius: 16, fill: theme.accent))
                     Button {
                         withAnimation(.spring(duration: 0.3)) { confirmRestart = false }
                     } label: {
@@ -608,45 +648,54 @@ struct GameView: View {
     // MARK: Solved celebration
 
     private var solvedOverlay: some View {
-        ZStack {
-            theme.background.opacity(0.7).ignoresSafeArea()
-            ConfettiView()
-            VStack(spacing: 20) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 60))
-                    .foregroundStyle(theme.accent)
-                VStack(spacing: 8) {
-                    Text("Rule Cracked!")
-                        .font(.title.weight(.heavy))
-                    Text("Every number and every pattern fits perfectly.")
-                        .font(.subheadline)
-                        .foregroundStyle(theme.secondaryText)
-                        .multilineTextAlignment(.center)
-                }
-                VStack(spacing: 10) {
-                    Button(action: home) {
-                        Label("Back to Home", systemImage: "house")
-                            .font(.headline)
-                            .foregroundStyle(theme.onAccent)
-                            .frame(maxWidth: .infinity, minHeight: 52)
+        GeometryReader { geo in
+            let cardWidth = min(geo.size.width * 0.86, 460)
+            ZStack {
+                theme.background.opacity(0.7).ignoresSafeArea()
+                VStack(spacing: 20) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 64))
+                        .foregroundStyle(theme.accent)
+                    VStack(spacing: 8) {
+                        Text("Rule Cracked!")
+                            .font(.title.weight(.heavy))
+                        Text("Every number and every pattern fits perfectly.")
+                            .font(.subheadline)
+                            .foregroundStyle(theme.secondaryText)
+                            .multilineTextAlignment(.center)
                     }
-                    .buttonStyle(SoftButton(radius: 16, fill: theme.accent))
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.3)) { showSolvedOverlay = false }
-                    } label: {
-                        Text("View Solution")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                    VStack(spacing: 10) {
+                        Button {
+                            withAnimation(.spring(duration: 0.4)) { showSolvedOverlay = false }
+                            game.startNextGame()
+                            game.startTimer()
+                        } label: {
+                            Text("Play Again →")
+                                .font(.headline)
+                                .foregroundStyle(theme.onAccent)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(SoftButton(radius: 16, fill: theme.accent))
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.3)) { showSolvedOverlay = false }
+                        } label: {
+                            Text("View Solution")
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(SoftButton(radius: 16))
                     }
-                    .buttonStyle(SoftButton(radius: 16))
+                    .padding(.top, 4)
                 }
-                .padding(.top, 4)
+                .padding(28)
+                .frame(maxWidth: cardWidth)
+                // Confetti overlaid on the card, clipped to its rounded shape
+                .overlay { ConfettiView() }
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .modifier(Raised(radius: 28))
+                .padding(32)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
-            .padding(28)
-            .frame(maxWidth: 320)
-            .modifier(Raised(radius: 28))
-            .padding(32)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
     }
 

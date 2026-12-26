@@ -21,6 +21,7 @@ final class GameModel {
     private(set) var wrongCells: Set<Int> = []
     private(set) var wrongRows: Set<Int> = []
     private var day = ""
+    private var gameIndex: Int = 0
     private var shownFirstAction = false
     private(set) var elapsedSeconds: Int = 0
     @ObservationIgnored private var timerTask: Task<Void, Never>?
@@ -34,11 +35,13 @@ final class GameModel {
         let stored = UserDefaults.standard.integer(forKey: "gridSize")
         let sz = [4, 5].contains(stored) ? stored : 5   // default 5 for testing
         let dayStr = Self.today()
-        let (p, b) = Self.load(size: sz, day: dayStr)
+        let gameIdx = UserDefaults.standard.integer(forKey: Self.gameIndexKey(size: sz, day: dayStr))
+        let (p, b) = Self.load(size: sz, day: dayStr, gameIndex: gameIdx)
         size = sz
         puzzle = p
         board = b
         day = dayStr
+        gameIndex = gameIdx
         let hasSavedProgress = b.values != p.givens || b.placed.contains { $0 != nil }
         if hasSavedProgress {
             message = .welcomeBack
@@ -83,7 +86,23 @@ final class GameModel {
 
     /// Picks up a new daily puzzle if the UTC day has changed.
     func refreshDay() {
-        if Self.today() != day { reload() }
+        if Self.today() != day { gameIndex = 0; reload() }
+    }
+
+    /// Starts the next unique puzzle for today (increments gameIndex).
+    func startNextGame() {
+        let nextIdx = gameIndex + 1
+        UserDefaults.standard.set(nextIdx, forKey: Self.gameIndexKey(size: size, day: day))
+        gameIndex = nextIdx
+        pauseTimer()
+        elapsedSeconds = 0
+        (puzzle, board) = Self.load(size: size, day: day, gameIndex: nextIdx)
+        history = []
+        cell = nil
+        card = nil
+        shownFirstAction = false
+        message = nil
+        clearMarks()
     }
 
     func tap(cell i: Int) {
@@ -135,16 +154,8 @@ final class GameModel {
     }
 
     func restart() {
-        pauseTimer()
-        elapsedSeconds = 0
-        board = Self.fresh(puzzle)
-        history = []
-        cell = nil
-        card = nil
-        message = nil
-        shownFirstAction = false
-        clearMarks()
-        save()
+        // Restart always starts a brand-new puzzle (never repeats the same one).
+        startNextGame()
     }
 
     func check() {
@@ -191,7 +202,8 @@ final class GameModel {
         pauseTimer()
         elapsedSeconds = 0
         day = Self.today()
-        (puzzle, board) = Self.load(size: size, day: day)
+        gameIndex = UserDefaults.standard.integer(forKey: Self.gameIndexKey(size: size, day: day))
+        (puzzle, board) = Self.load(size: size, day: day, gameIndex: gameIndex)
         history = []
         cell = nil
         card = nil
@@ -210,14 +222,16 @@ final class GameModel {
     }
 
     private func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(board), forKey: Self.key(size: size, day: day))
+        UserDefaults.standard.set(try? JSONEncoder().encode(board), forKey: Self.key(size: size, day: day, gameIndex: gameIndex))
     }
 
-    private static func load(size: Int, day: String) -> (Puzzle, Board) {
+    private static func load(size: Int, day: String, gameIndex: Int) -> (Puzzle, Board) {
         // FNV-1a over a versioned id: bump v1 if the generator ever changes.
-        let seed = "v1-\(day)-\(size)".utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+        // gameIndex > 0 adds variety — same day can have multiple distinct puzzles.
+        let seedStr = gameIndex == 0 ? "v1-\(day)-\(size)" : "v1-\(day)-\(size)-\(gameIndex)"
+        let seed = seedStr.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
         let puzzle = Puzzle.generate(size: size, seed: seed)
-        let saved = UserDefaults.standard.data(forKey: key(size: size, day: day))
+        let saved = UserDefaults.standard.data(forKey: key(size: size, day: day, gameIndex: gameIndex))
             .flatMap { try? JSONDecoder().decode(Board.self, from: $0) }
         let valid = saved.map { $0.values.count == size * size && $0.notes.count == size * size && $0.placed.count == size } ?? false
         return (puzzle, valid ? saved! : fresh(puzzle))
@@ -227,7 +241,32 @@ final class GameModel {
         Board(values: p.givens, notes: Array(repeating: [], count: p.givens.count), placed: Array(repeating: nil, count: p.size))
     }
 
-    private static func key(size: Int, day: String) -> String { "board-\(day)-\(size)" }
+    // gameIndex 0 uses the original key for backwards compat with existing saved state.
+    private static func key(size: Int, day: String, gameIndex: Int) -> String {
+        gameIndex == 0 ? "board-\(day)-\(size)" : "board-\(day)-\(size)-\(gameIndex)"
+    }
+
+    private static func gameIndexKey(size: Int, day: String) -> String {
+        "gameIndex-\(day)-\(size)"
+    }
+
+    /// Returns true if the user has made any moves on today's current puzzle for the given size.
+    static func hasInProgress(size: Int) -> Bool {
+        let day = String(Date.now.ISO8601Format().prefix(10))
+        let gameIndex = UserDefaults.standard.integer(forKey: "gameIndex-\(day)-\(size)")
+        let key = gameIndex == 0 ? "board-\(day)-\(size)" : "board-\(day)-\(size)-\(gameIndex)"
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let board = try? JSONDecoder().decode(Board.self, from: data) else { return false }
+        // Cards placed or notes written are unambiguous progress signals.
+        if board.placed.contains(where: { $0 != nil }) { return true }
+        if board.notes.contains(where: { !$0.isEmpty }) { return true }
+        // For entered numbers, compare against the puzzle's givens (givens start non-zero too,
+        // so we must diff against them rather than checking for any non-zero value).
+        let seedStr = gameIndex == 0 ? "v1-\(day)-\(size)" : "v1-\(day)-\(size)-\(gameIndex)"
+        let seed = seedStr.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+        let puzzle = Puzzle.generate(size: size, seed: seed)
+        return board.values != puzzle.givens
+    }
 
     /// Daily puzzle boundary is midnight UTC.
     private static func today() -> String {
