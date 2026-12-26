@@ -2,6 +2,22 @@ import Foundation
 import Observation
 import RulezoCore
 
+/// Controls how many numbers are pre-filled in a new puzzle.
+enum Difficulty: String, CaseIterable {
+    case low, medium, high
+
+    /// Minimum number of cells that must stay pre-filled (givens).
+    /// Low  → ~60 % filled (easy).   Medium → ~40 % filled.   High → 0 (maximum removal).
+    func minGivens(for size: Int) -> Int {
+        let total = size * size
+        switch self {
+        case .low:    return Int((Double(total) * 0.60).rounded(.up))
+        case .medium: return Int((Double(total) * 0.40).rounded(.up))
+        case .high:   return 0
+        }
+    }
+}
+
 struct Board: Codable {
     var values: [Int]
     var notes: [Set<Int>]
@@ -230,7 +246,9 @@ final class GameModel {
         // gameIndex > 0 adds variety — same day can have multiple distinct puzzles.
         let seedStr = gameIndex == 0 ? "v1-\(day)-\(size)" : "v1-\(day)-\(size)-\(gameIndex)"
         let seed = seedStr.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
-        let puzzle = Puzzle.generate(size: size, seed: seed)
+        let difficultyRaw = UserDefaults.standard.string(forKey: "difficulty") ?? "medium"
+        let difficulty = Difficulty(rawValue: difficultyRaw) ?? .medium
+        let puzzle = Puzzle.generate(size: size, seed: seed, minGivens: difficulty.minGivens(for: size))
         let saved = UserDefaults.standard.data(forKey: key(size: size, day: day, gameIndex: gameIndex))
             .flatMap { try? JSONDecoder().decode(Board.self, from: $0) }
         let valid = saved.map { $0.values.count == size * size && $0.notes.count == size * size && $0.placed.count == size } ?? false
@@ -264,7 +282,9 @@ final class GameModel {
         // so we must diff against them rather than checking for any non-zero value).
         let seedStr = gameIndex == 0 ? "v1-\(day)-\(size)" : "v1-\(day)-\(size)-\(gameIndex)"
         let seed = seedStr.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
-        let puzzle = Puzzle.generate(size: size, seed: seed)
+        let difficultyRaw = UserDefaults.standard.string(forKey: "difficulty") ?? "medium"
+        let difficulty = Difficulty(rawValue: difficultyRaw) ?? .medium
+        let puzzle = Puzzle.generate(size: size, seed: seed, minGivens: difficulty.minGivens(for: size))
         return board.values != puzzle.givens
     }
 

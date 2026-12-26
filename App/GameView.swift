@@ -6,6 +6,7 @@ struct GameView: View {
     @State private var game = GameModel()
     @State private var confirmRestart = false
     @State private var showThinkingTips = false
+    @State private var showDemo = false
     @State private var showHowToPlay = false
     @State private var showSolvedOverlay = false
     @State private var showSettings = false
@@ -90,6 +91,13 @@ struct GameView: View {
                 thinkingTipsDrawer
                     .transition(.opacity)
                     .animation(.spring(duration: 0.35), value: showThinkingTips)
+            }
+        }
+        .overlay {
+            if showDemo {
+                demoDrawer
+                    .transition(.opacity)
+                    .animation(.spring(duration: 0.35), value: showDemo)
             }
         }
         .overlay {
@@ -306,7 +314,7 @@ struct GameView: View {
                     withAnimation(.spring(duration: 0.35)) { confirmRestart = true }
                 }
                 .disabled(!game.started)
-                iconButton("lightbulb", "Thinking Tips") { showThinkingTips = true }
+                iconButton("play.rectangle", "Demo") { showDemo = true }
             }
             HStack(spacing: 8) {
                 ForEach(1...game.size, id: \.self) { n in
@@ -477,6 +485,35 @@ struct GameView: View {
                 .shadow(color: .black.opacity(0.3), radius: 24, y: -8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .animation(.spring(duration: 0.35), value: showThinkingTips)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    // MARK: Demo Tutorial drawer
+
+    private var demoDrawer: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.5).ignoresSafeArea()
+                    .onTapGesture { withAnimation(.spring(duration: 0.35)) { showDemo = false } }
+                VStack(spacing: 0) {
+                    Capsule().fill(theme.text.opacity(0.25))
+                        .frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 4)
+                    DemoTutorialView(onDismiss: {
+                        withAnimation(.spring(duration: 0.35)) { showDemo = false }
+                    })
+                    .environment(\.theme, theme)
+                    .preferredColorScheme(theme.scheme)
+                    .tint(theme.accent)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: geo.size.height * 0.78)
+                .background(theme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 24, y: -8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .animation(.spring(duration: 0.35), value: showDemo)
             }
         }
         .ignoresSafeArea()

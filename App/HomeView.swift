@@ -4,14 +4,16 @@ struct HomeView: View {
     @Environment(\.theme) private var theme
     let play: () -> Void
 
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @AppStorage("gridSize")     private var gridSize     = 5
     @AppStorage("solvedCount")  private var solvedCount  = 0
     @AppStorage("showTimer")    private var showTimer    = false
+    @AppStorage("difficulty")   private var difficulty   = "medium"
 
     @State private var showSettings            = false
     @State private var showHowToPlay           = false
     @State private var showThinkingBehindGame  = false
-    @State private var showFeedback            = false
 
     // Sample puzzle row for the decorative preview
     private let previewNumbers = [2, 4, 1, 3]
@@ -25,17 +27,14 @@ struct HomeView: View {
                 todayCard
                 sizeSelector
                 progressCard
-                linkRow(icon: "brain.head.profile",
-                        title: "The thinking behind the game",
-                        subtitle: "Explore the mental skills you use while solving.") {
-                    withAnimation(.spring(duration: 0.35)) { showThinkingBehindGame = true }
+                if isIPad {
+                    linkRow(icon: "brain.head.profile",
+                            title: "The thinking behind the game",
+                            subtitle: "Explore the mental skills you use while solving.") {
+                        withAnimation(.spring(duration: 0.35)) { showThinkingBehindGame = true }
+                    }
                 }
-                linkRow(icon: "bubble.left.and.text.bubble.right",
-                        title: "Share an idea or frustration",
-                        subtitle: "We read everything. No account needed.") {
-                    withAnimation(.spring(duration: 0.35)) { showFeedback = true }
-                }
-                footer
+                difficultyCard
             }
             .padding(18)
             .frame(maxWidth: 700)
@@ -58,14 +57,6 @@ struct HomeView: View {
                 thinkingDrawerOverlay
                     .transition(.opacity)
                     .animation(.spring(duration: 0.35), value: showThinkingBehindGame)
-            }
-        }
-        // Feedback drawer
-        .overlay {
-            if showFeedback {
-                feedbackDrawerOverlay
-                    .transition(.opacity)
-                    .animation(.spring(duration: 0.35), value: showFeedback)
             }
         }
         // How to Play sheet
@@ -183,7 +174,7 @@ struct HomeView: View {
                     VStack(spacing: 3) {
                         Text(verbatim: "\(size)×\(size)")
                             .font(.subheadline.weight(.bold))
-                        Text(label)
+                        Text(LocalizedStringKey(label))
                             .font(.caption2).foregroundStyle(theme.secondaryText)
                     }
                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -242,19 +233,52 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Footer
+    // MARK: - Difficulty selector
 
-    private var footer: some View {
-        HStack {
-            Text("No ads. No account. No server.")
-                .font(.caption2)
-                .foregroundStyle(theme.secondaryText)
-            Spacer()
-            Text("Free to play")
-                .font(.caption2)
-                .foregroundStyle(theme.secondaryText)
+    private var difficultyCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "dial.medium")
+                    .font(.title3)
+                    .foregroundStyle(theme.accent)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Difficulty")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Sets how many numbers appear pre-filled.")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 8) {
+                ForEach(["low", "medium", "high"], id: \.self) { level in
+                    Button { difficulty = level } label: {
+                        VStack(spacing: 2) {
+                            Text(LocalizedStringKey(level.capitalized))
+                                .font(.subheadline.weight(.semibold))
+                            Text(LocalizedStringKey(difficultySubtitle(level)))
+                                .font(.caption2)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(SoftButton(radius: 12, selected: difficulty == level))
+                }
+            }
         }
-        .padding(.top, 4)
+        .padding(14)
+        .modifier(Raised(radius: 16))
+    }
+
+    private func difficultySubtitle(_ level: String) -> String {
+        switch level {
+        case "low":    return "More hints"
+        case "medium": return "Balanced"
+        case "high":   return "Fewer hints"
+        default:       return ""
+        }
     }
 
     // MARK: - Icon button
@@ -322,43 +346,6 @@ struct HomeView: View {
         .ignoresSafeArea()
     }
 
-    private var feedbackDrawerOverlay: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.45).ignoresSafeArea()
-                    .onTapGesture { withAnimation(.spring(duration: 0.35)) { showFeedback = false } }
-                VStack(spacing: 0) {
-                    Capsule().fill(theme.text.opacity(0.25))
-                        .frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 4)
-                    // Feedback full-screen form
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text("Share an idea or frustration").font(.title3.weight(.bold))
-                            Spacer()
-                            Button("Done") { withAnimation(.spring(duration: 0.35)) { showFeedback = false } }
-                                .font(.headline).foregroundStyle(theme.accent).buttonStyle(.borderless)
-                        }
-                        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
-                        ScrollView {
-                            FeedbackFormView()
-                                .padding(20)
-                        }
-                    }
-                    .background(theme.background.ignoresSafeArea())
-                    .foregroundStyle(theme.text)
-                    .fontDesign(.rounded)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: geo.size.height * 0.75)
-                .background(theme.background)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: .black.opacity(0.3), radius: 24, y: -8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.spring(duration: 0.35), value: showFeedback)
-            }
-        }
-        .ignoresSafeArea()
-    }
 }
 
 #Preview {

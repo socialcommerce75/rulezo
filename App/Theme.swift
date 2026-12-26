@@ -187,25 +187,37 @@ struct SoftButton: ButtonStyle {
 
 // MARK: - LogoMark
 
-/// The four-tile mark. Placeholder until the real logo arrives.
+/// App icon displayed as the in-app logo.
+/// Reads the compiled icon filename from the bundle's CFBundleIconFiles — automatically
+/// picks up any future icon change without touching this code.
 struct LogoMark: View {
-    @Environment(\.theme) private var theme
     var tile: CGFloat = 16
 
     var body: some View {
-        Grid(horizontalSpacing: tile / 8, verticalSpacing: tile / 8) {
-            GridRow { square("arrow.up.right",   0x9FEBCF); square("arrow.down.right", 0x9C86E8) }
-            GridRow { square("arrow.down.right", 0x9C86E8); square("arrow.up.right",   0x9FEBCF) }
-        }
-        .accessibilityHidden(true)
+        let size = tile * 2 + tile / 8   // matches original 2×2 tile grid footprint
+        Image(uiImage: Self.bundleIcon() ?? UIImage())
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+            .accessibilityHidden(true)
     }
 
-    private func square(_ arrow: String, _ color: UInt32) -> some View {
-        Image(systemName: arrow)
-            .font(.system(size: tile * 0.55, weight: .heavy))
-            .foregroundStyle(Color(hex: 0x10172D))
-            .frame(width: tile, height: tile)
-            .background(Color(hex: color), in: RoundedRectangle(cornerRadius: tile / 4))
+    /// Loads the highest-resolution compiled app icon from the bundle.
+    /// Xcode regenerates CFBundleIconFiles from AppIcon.appiconset at every build,
+    /// so this resolves automatically when the app icon is replaced.
+    private static func bundleIcon() -> UIImage? {
+        // "CFBundleIcons~ipad" has a larger icon (76×76 pt); fall back to the universal key.
+        for key in ["CFBundleIcons~ipad", "CFBundleIcons"] {
+            if let dict    = Bundle.main.infoDictionary?[key] as? [String: Any],
+               let primary = dict["CFBundlePrimaryIcon"] as? [String: Any],
+               let files   = primary["CFBundleIconFiles"] as? [String],
+               let name    = files.last,
+               let img     = UIImage(named: name) {
+                return img
+            }
+        }
+        return nil
     }
 }
 

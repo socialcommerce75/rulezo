@@ -31,7 +31,9 @@ public struct Puzzle {
     }
 
     /// Same seed gives the same puzzle on every device (own RNG and shuffle, not the stdlib's).
-    public static func generate(size: Int, seed: UInt64) -> Puzzle {
+    /// `minGivens` caps how many cells can be blanked: 0 = maximum removal (hardest),
+    /// higher values keep more numbers pre-filled (easier).
+    public static func generate(size: Int, seed: UInt64, minGivens: Int = 0) -> Puzzle {
         var rng = SplitMix(state: seed)
         let rows = permutations(Array(1...size))
         var grid: [[Int]] = []
@@ -45,9 +47,15 @@ public struct Puzzle {
         let solution = grid.flatMap { $0 }
         let cards = rng.shuffled(grid.map(pattern))
         var givens = solution
+        var filledCount = size * size
         for i in rng.shuffled(Array(givens.indices)) {
+            guard filledCount > minGivens else { break }
             givens[i] = 0
-            if solutions(size: size, givens: givens, cards: cards).count != 1 { givens[i] = solution[i] }
+            if solutions(size: size, givens: givens, cards: cards).count != 1 {
+                givens[i] = solution[i]  // cannot remove — restore
+            } else {
+                filledCount -= 1          // successfully blanked
+            }
         }
         return Puzzle(size: size, givens: givens, cards: cards, solution: solution)
     }

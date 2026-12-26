@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct RulezoApp: App {
     @AppStorage("theme") private var theme = Theme.graphite
+    @AppStorage("appLanguage") private var appLanguage = "en"
     @State private var screen: AppScreen = .welcome
 
     var body: some Scene {
@@ -18,6 +19,7 @@ struct RulezoApp: App {
                 }
             }
             .modifier(RoomyType())
+            .environment(\.locale, Locale(identifier: appLanguage))
             .environment(\.theme, theme)
             .preferredColorScheme(theme.scheme)
             .tint(theme.accent)

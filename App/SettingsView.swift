@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("reminderEnabled") private var reminderEnabled = false
     @AppStorage("reminderDays") private var reminderDays = 127     // all 7 days bitmask
     @AppStorage("reminderPersonality") private var personality = "gentle"
+    @AppStorage("appLanguage") private var appLanguage = "en"
 
     var onShowThinkingBehindGame: () -> Void = {}
 
@@ -168,11 +169,10 @@ struct SettingsView: View {
     private var languageButtons: some View {
         HStack(spacing: 6) {
             ForEach(["EN", "ES"], id: \.self) { lang in
-                Button { } label: {
+                Button { appLanguage = lang.lowercased() } label: {
                     Text(lang).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 36)
                 }
-                .buttonStyle(SoftButton(radius: 10, selected: lang == "EN"))
-                .disabled(lang == "ES")
+                .buttonStyle(SoftButton(radius: 10, selected: appLanguage.uppercased() == lang))
             }
         }
     }
