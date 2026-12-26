@@ -18,6 +18,9 @@ struct DemoTutorialView: View {
     // Step 3 state: first card snaps into its row slot
     @State private var card0Placed = false
 
+    // Measured content width — updated via background GeometryReader on first layout
+    @State private var contentWidth: CGFloat = 335
+
     // A visually clean 4×4 demo grid (row-major)
     private let grid = [2, 4, 1, 3,  1, 3, 4, 2,  4, 2, 3, 1,  3, 1, 2, 4]
 
@@ -30,6 +33,18 @@ struct DemoTutorialView: View {
         [true, false, true],   // ↑ ↓ ↑
         [false, true, false]   // ↓ ↑ ↓
     ]
+
+    // MARK: - Responsive sizing
+    // Scale cells proportionally from an iPhone baseline (335pt → 48pt).
+    // iPhone barely changes; iPad scales up significantly.
+    private var cellSize: CGFloat {
+        let scaled = contentWidth * (48.0 / 335.0)
+        return max(44, min(scaled, 88))
+    }
+    private var cellGap: CGFloat  { max(5, cellSize * 0.1) }
+    private var cellRadius: CGFloat { cellSize * 0.21 }
+    private var arrowWidth: CGFloat { max(16, cellSize * 0.34) }
+    private var cardArrowSize: CGFloat { max(11, cellSize * 0.22) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,8 +75,17 @@ struct DemoTutorialView: View {
                     .opacity(step == 2 ? 1 : 0)
                     .allowsHitTesting(step == 2)
             }
+            .frame(maxWidth: .infinity)
             .animation(.easeInOut(duration: 0.25), value: step)
             .padding(.horizontal, 20)
+            // Measure the content width (after padding) via a background reader
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .preference(key: DemoContentWidthKey.self, value: geo.size.width)
+                }
+            }
+            .onPreferenceChange(DemoContentWidthKey.self) { contentWidth = $0 }
 
             Spacer(minLength: 12)
 
@@ -111,17 +135,18 @@ struct DemoTutorialView: View {
                 .foregroundStyle(theme.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Animated 4×4 mini-grid
-            VStack(spacing: 6) {
+            // Animated 4×4 mini-grid — cells fill width proportionally
+            VStack(spacing: cellGap) {
                 ForEach(0..<4, id: \.self) { r in
-                    HStack(spacing: 6) {
+                    HStack(spacing: cellGap) {
                         ForEach(0..<4, id: \.self) { c in
                             let i = r * 4 + c
                             let val = revealedCount > i ? grid[i] : 0
                             Text(val > 0 ? "\(val)" : "·")
-                                .font(.title3.weight(.heavy).monospacedDigit())
-                                .frame(width: 48, height: 48)
-                                .modifier(Raised(radius: 10))
+                                .font(.system(size: cellSize * 0.46, weight: .heavy, design: .rounded)
+                                    .monospacedDigit())
+                                .frame(width: cellSize, height: cellSize)
+                                .modifier(Raised(radius: cellRadius))
                                 .foregroundStyle(val > 0 ? (r == 0 ? theme.accent : theme.text) : theme.secondaryText)
                                 .scaleEffect(val > 0 && i == revealedCount - 1 ? 1.12 : 1.0)
                                 .animation(.spring(duration: 0.25), value: revealedCount)
@@ -157,14 +182,15 @@ struct DemoTutorialView: View {
                 HStack(spacing: 2) {
                     ForEach(demoRow.indices, id: \.self) { i in
                         Text("\(demoRow[i])")
-                            .font(.title3.weight(.heavy).monospacedDigit())
-                            .frame(width: 48, height: 48)
-                            .modifier(Raised(radius: 10))
+                            .font(.system(size: cellSize * 0.46, weight: .heavy, design: .rounded)
+                                .monospacedDigit())
+                            .frame(width: cellSize, height: cellSize)
+                            .modifier(Raised(radius: cellRadius))
                         if i < demoPattern.count {
                             Image(systemName: demoPattern[i] ? "arrow.up" : "arrow.down")
-                                .font(.subheadline.weight(.heavy))
+                                .font(.system(size: max(12, cellSize * 0.3), weight: .heavy, design: .rounded))
                                 .foregroundStyle(demoPattern[i] ? theme.accent : theme.text)
-                                .frame(width: 20)
+                                .frame(width: arrowWidth)
                                 .opacity(arrowsVisible ? 1 : 0)
                                 .scaleEffect(arrowsVisible ? 1 : 0.4)
                                 .animation(
@@ -176,16 +202,16 @@ struct DemoTutorialView: View {
                 }
 
                 // The matching pattern card
-                HStack(spacing: 6) {
+                HStack(spacing: max(5, cellSize * 0.1)) {
                     ForEach(demoPattern.indices, id: \.self) { i in
                         Image(systemName: demoPattern[i] ? "arrow.up" : "arrow.down")
-                            .font(.subheadline.weight(.heavy))
+                            .font(.system(size: max(13, cellSize * 0.3), weight: .heavy, design: .rounded))
                             .foregroundStyle(demoPattern[i] ? theme.accent : theme.text)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .modifier(Raised(radius: 12))
+                .padding(.horizontal, max(14, cellSize * 0.22))
+                .padding(.vertical, max(8, cellSize * 0.14))
+                .modifier(Raised(radius: cellRadius))
                 .opacity(arrowsVisible ? 1 : 0)
                 .scaleEffect(arrowsVisible ? 1 : 0.85)
                 .animation(.spring(duration: 0.5).delay(0.55), value: arrowsVisible)
@@ -213,24 +239,24 @@ struct DemoTutorialView: View {
                 .foregroundStyle(theme.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 20) {
+            HStack(spacing: max(16, cellSize * 0.3)) {
                 // Deck of two cards
-                VStack(spacing: 8) {
+                VStack(spacing: max(6, cellSize * 0.1)) {
                     Text("CARDS")
                         .font(.caption2.weight(.bold))
                         .tracking(0.8)
                         .foregroundStyle(theme.secondaryText)
                     ForEach(demoCards.indices, id: \.self) { k in
-                        HStack(spacing: 4) {
+                        HStack(spacing: max(4, cellSize * 0.08)) {
                             ForEach(demoCards[k].indices, id: \.self) { i in
                                 Image(systemName: demoCards[k][i] ? "arrow.up" : "arrow.down")
-                                    .font(.caption.weight(.heavy))
+                                    .font(.system(size: cardArrowSize, weight: .heavy, design: .rounded))
                                     .foregroundStyle(demoCards[k][i] ? theme.accent : theme.text)
                             }
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .modifier(Raised(radius: 10))
+                        .padding(.horizontal, max(12, cellSize * 0.18))
+                        .padding(.vertical, max(8, cellSize * 0.14))
+                        .modifier(Raised(radius: cellRadius))
                         .opacity(k == 0 && card0Placed ? 0.35 : 1.0)
                         .animation(.easeInOut(duration: 0.3), value: card0Placed)
                     }
@@ -238,12 +264,12 @@ struct DemoTutorialView: View {
 
                 // Direction indicator
                 Image(systemName: "arrow.right")
-                    .font(.title3.weight(.semibold))
+                    .font(.system(size: max(16, cellSize * 0.3), weight: .semibold, design: .rounded))
                     .foregroundStyle(theme.accent.opacity(card0Placed ? 0.25 : 1.0))
                     .animation(.easeInOut(duration: 0.3), value: card0Placed)
 
                 // Row slots
-                VStack(spacing: 8) {
+                VStack(spacing: max(6, cellSize * 0.1)) {
                     Text("ROWS")
                         .font(.caption2.weight(.bold))
                         .tracking(0.8)
@@ -271,10 +297,10 @@ struct DemoTutorialView: View {
         let isFilled = r == 0 && card0Placed
         Group {
             if isFilled {
-                HStack(spacing: 4) {
+                HStack(spacing: max(4, cellSize * 0.08)) {
                     ForEach(demoCards[0].indices, id: \.self) { i in
                         Image(systemName: demoCards[0][i] ? "arrow.up" : "arrow.down")
-                            .font(.caption.weight(.heavy))
+                            .font(.system(size: cardArrowSize, weight: .heavy, design: .rounded))
                             .foregroundStyle(demoCards[0][i] ? theme.accent : theme.text)
                     }
                 }
@@ -285,14 +311,14 @@ struct DemoTutorialView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(minWidth: 76, minHeight: 44)
-        .modifier(Raised(radius: 10))
+        .padding(.horizontal, max(12, cellSize * 0.18))
+        .padding(.vertical, max(8, cellSize * 0.14))
+        .frame(minWidth: max(70, cellSize * 1.2), minHeight: max(40, cellSize * 0.7))
+        .modifier(Raised(radius: cellRadius))
         .overlay(
             Group {
                 if !isFilled {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: cellRadius, style: .continuous)
                         .strokeBorder(
                             style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
                         )
@@ -333,6 +359,15 @@ struct DemoTutorialView: View {
             }
         default: break
         }
+    }
+}
+
+// MARK: - Preference key for measuring content width
+
+private struct DemoContentWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 335
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 
